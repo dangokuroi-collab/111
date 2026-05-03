@@ -1,12 +1,10 @@
-const User = require('../models/userSchema');
+const { User } = require('../models/index');
 const AppError = require('../error_handler/AppError');
 const wrapAsync = require('../error_handler/AsyncError');
 const sendEmail = require('../utils/sendEmail');
 const sendToken = require('../utils/jwtToken');
-const getDataUri = require('../utils/dataUri');
 const cookieOptions = require('../utils/cookieOptions');
-
-const cloudinary = require('cloudinary');
+const { Op } = require('sequelize');
 
 const createuser = wrapAsync(async (req, res, next) => {
   const { name, email, password, address, city, country, pinCode } = req.body;
@@ -21,7 +19,7 @@ const createuser = wrapAsync(async (req, res, next) => {
   ) {
     return next(new AppError('some of the input fields is missing', 401));
   }
-  let user = await User.findOne({ email });
+  let user = await User.findOne({ where: { email } });
 
   if (user) {
     return next(
@@ -29,27 +27,21 @@ const createuser = wrapAsync(async (req, res, next) => {
     );
   }
 
-  let avatar = undefined;
+  let avatarUrl = undefined;
   if (req.file) {
-    const file = getDataUri(req.file);
-    const myCloud = await cloudinary.v2.uploader.upload(file.content);
-    avatar = {
-      public_id: myCloud.public_id,
-      url: myCloud.secure_url,
-    };
+    avatarUrl = `${req.protocol}://${req.get('host')}/uploads/${req.file.filename}`;
   }
 
-  user = new User({
+  user = await User.create({
     name,
     email,
     password,
     address,
     city,
     country,
-    pinCode,
-    avatar,
+    pinCode: parseInt(pinCode),
+    avatarUrl,
   });
-  user = await user.save();
 
   sendToken(user, res, `Registered Successfully`, 201);
 });
@@ -59,7 +51,7 @@ const loginin = wrapAsync(async (req, res, next) => {
   if (!email || !password) {
     return next(new AppError('Please enter email & password', 401));
   }
-  const user = await User.findOne({ email }).select('+password');
+  const user = await User.scope('withPassword').findOne({ where: { email } });
 
   if (!user) {
     return next(new AppError('Invalid user or password', 400));
@@ -72,9 +64,8 @@ const loginin = wrapAsync(async (req, res, next) => {
   sendToken(user, res, `welcome Back ${user.name}`, 201);
 });
 
-// get currently logged in user
 const getUserProfile = wrapAsync(async (req, res, next) => {
-  const user = await User.findById(req.rootUser._id);
+  const user = await User.findByPk(req.rootUser.id);
 
   res.status(201).json({
     success: true,
@@ -82,14 +73,12 @@ const getUserProfile = wrapAsync(async (req, res, next) => {
   });
 });
 
-// for forgot password
-
 const forgotPassword = wrapAsync(async (req, res, next) => {
   const email = req.body.email;
   if (!email) {
     return next(new AppError('Please enter email id', 400));
   }
-  const user = await User.findOne({ email });
+  const user = await User.findOne({ where: { email } });
 
   if (!user) {
     return next(
@@ -99,10 +88,10 @@ const forgotPassword = wrapAsync(async (req, res, next) => {
 
   const randomNumber = Math.random() * (999999 - 100000) + 100000;
   const otp = Math.floor(randomNumber);
-  const otp_expire = 15 * 60 * 1000;
+  const otp_expire = new Date(Date.now() + 15 * 60 * 1000);
 
   user.otp = otp;
-  user.otp_expire = new Date(Date.now() + otp_expire);
+  user.otp_expire = otp_expire;
   await user.save();
 
   const message = `Your OTP for Reseting Password is ${otp}.\n Please ignore if you haven't requested this.`;
@@ -125,14 +114,15 @@ const forgotPassword = wrapAsync(async (req, res, next) => {
   });
 });
 
-// for reset password of user
 const resetPassword = wrapAsync(async (req, res, next) => {
   const { otp, password } = req.body;
 
   const user = await User.findOne({
-    otp,
-    otp_expire: {
-      $gt: Date.now(),
+    where: {
+      otp,
+      otp_expire: {
+        [Op.gt]: new Date(),
+      },
     },
   });
 
@@ -142,8 +132,8 @@ const resetPassword = wrapAsync(async (req, res, next) => {
   if (!password) return next(new AppError('Please Enter New Password', 400));
 
   user.password = password;
-  user.otp = undefined;
-  user.otp_expire = undefined;
+  user.otp = null;
+  user.otp_expire = null;
 
   await user.save();
 
@@ -153,16 +143,13 @@ const resetPassword = wrapAsync(async (req, res, next) => {
   });
 });
 
-// for update user Password
 const updatePassword = wrapAsync(async (req, res, next) => {
   const { oldPassword, newPassword } = req.body;
-  console.log(oldPassword, newPassword);
   if (!oldPassword || !newPassword)
     return next(new AppError('Please Enter Old Password & New Password', 400));
 
-  const user = await User.findById(req.rootUser._id).select('+password');
+  const user = await User.scope('withPassword').findByPk(req.rootUser.id);
 
-  // check previous password
   const match = await user.compareloginPasssword(oldPassword);
 
   if (!match) {
@@ -178,9 +165,8 @@ const updatePassword = wrapAsync(async (req, res, next) => {
   });
 });
 
-// for update profile by user
 const updateByUser = wrapAsync(async (req, res, next) => {
-  const user = await User.findById(req.rootUser._id);
+  const user = await User.findByPk(req.rootUser.id);
 
   const {
     name,
@@ -189,7 +175,6 @@ const updateByUser = wrapAsync(async (req, res, next) => {
     city,
     country,
     pinCode,
-    // role
   } = req.body;
 
   if (name) user.name = name;
@@ -198,7 +183,7 @@ const updateByUser = wrapAsync(async (req, res, next) => {
   if (city) user.city = city;
   if (country) user.country = country;
   if (pinCode) user.pinCode = pinCode;
-  // if (role) user.role = role;
+
   await user.save();
 
   res.status(200).json({
@@ -207,41 +192,26 @@ const updateByUser = wrapAsync(async (req, res, next) => {
   });
 });
 
-// to update pic
 const updatePicByUser = wrapAsync(async (req, res, next) => {
-  const user = await User.findById(req.rootUser._id);
+  const user = await User.findByPk(req.rootUser.id);
 
-  const file = getDataUri(req.file);
+  if (!req.file) return next(new AppError('Please add image', 400));
 
-  if (user.avatar?.public_id) {
-    await cloudinary.v2.uploader.destroy(user.avatar?.public_id);
-  }
+  const avatarUrl = `${req.protocol}://${req.get('host')}/uploads/${req.file.filename}`;
 
-  const myCloud = await cloudinary.v2.uploader.upload(file.content);
-  console.log(myCloud);
-  console.log('******************************************************');
-
-  user.avatar = {
-    public_id: myCloud.public_id,
-    url: myCloud.secure_url,
-  };
+  user.avatarUrl = avatarUrl;
 
   await user.save();
   res.status(200).json({ success: true, message: 'Avatar Updated successful' });
 });
 
-///for logout
 const logout = wrapAsync(async (req, res) => {
-  req.rootUser.tokens = [];
-  await req.rootUser.save();
-
   res
     .status(200)
     .cookie('jwttoken', '', {
       ...cookieOptions,
       expires: new Date(Date.now()),
     })
-    // .clearCookie('jwttoken')
     .json({ success: true, message: 'logout successfully' });
 });
 

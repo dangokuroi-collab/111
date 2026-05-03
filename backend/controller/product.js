@@ -1,11 +1,7 @@
-const Product = require('../models/productSchema');
-const Category = require('../models/categorySchema');
+const { Product, ProductImage, Category } = require('../models/index');
 const AppError = require('../error_handler/AppError');
 const wrapAsync = require('../error_handler/AsyncError');
-const getDataUri = require('../utils/dataUri');
-const { ObjectId } = require('mongoose');
-const cloudinary = require('cloudinary');
-// to Create product
+const { Op } = require('sequelize');
 
 const createproduct = wrapAsync(async (req, res, next) => {
   const { name, description, category, price, stock } = req.body;
@@ -13,24 +9,23 @@ const createproduct = wrapAsync(async (req, res, next) => {
   if (!name || !description || !category || !price || !stock) {
     return next(new AppError('some of the input fields is missing', 404));
   }
-  let image;
   if (!req.file) {
     return next(new AppError('product image not found', 404));
   }
-  const file = getDataUri(req.file);
-  const myCloud = await cloudinary.v2.uploader.upload(file.content);
-  image = {
-    public_id: myCloud.public_id,
-    url: myCloud.secure_url,
-  };
- 
-  await Product.create({
+
+  const imageUrl = `${req.protocol}://${req.get('host')}/uploads/${req.file.filename}`;
+
+  const product = await Product.create({
     name,
     description,
-    category,
-    price,
-    stock,
-    images: [image],
+    categoryId: category,
+    price: parseFloat(price),
+    stock: parseInt(stock),
+  });
+
+  await ProductImage.create({
+    url: imageUrl,
+    ProductId: product.id,
   });
 
   res.status(200).json({
@@ -39,22 +34,26 @@ const createproduct = wrapAsync(async (req, res, next) => {
   });
 });
 
-// to read all the product
 const readallproduct = wrapAsync(async (req, res) => {
   const { keyword, category } = req.query;
 
-  const query = {
-    name: {
-      $regex: keyword ? keyword : '',
-      $options: 'i',
-    },
-  };
-
-  if (category !== undefined) {
-    query.category = category;
+  const where = {};
+  if (keyword) {
+    where.name = {
+      [Op.iLike]: `%${keyword}%`,
+    };
+  }
+  if (category) {
+    where.categoryId = category;
   }
 
-  const products = await Product.find(query).populate('category');
+  const products = await Product.findAll({
+    where,
+    include: [
+      { model: Category, as: 'category' },
+      { model: ProductImage, as: 'images' },
+    ],
+  });
 
   res.status(200).json({
     success: true,
@@ -62,18 +61,21 @@ const readallproduct = wrapAsync(async (req, res) => {
   });
 });
 
-// to read  the product
 const readsingleproduct = wrapAsync(async (req, res, next) => {
-  const product = await Product.findById(req.params._id).populate('category');
+  const product = await Product.findByPk(req.params._id, {
+    include: [
+      { model: Category, as: 'category' },
+      { model: ProductImage, as: 'images' },
+    ],
+  });
   if (!product) {
     return next(new AppError('product not found', 404));
   }
   res.status(200).json({ success: true, product });
 });
 
-// to update the product
 const updateproduct = wrapAsync(async (req, res, next) => {
-  let product = await Product.findById(req.params._id);
+  let product = await Product.findByPk(req.params._id);
 
   if (!product) {
     return next(new AppError('product not found', 404));
@@ -83,9 +85,9 @@ const updateproduct = wrapAsync(async (req, res, next) => {
 
   if (name) product.name = name;
   if (description) product.description = description;
-  if (category) product.category = category;
-  if (price) product.price = price;
-  if (stock) product.stock = stock;
+  if (category) product.categoryId = category;
+  if (price) product.price = parseFloat(price);
+  if (stock) product.stock = parseInt(stock);
 
   await product.save();
 
@@ -95,22 +97,18 @@ const updateproduct = wrapAsync(async (req, res, next) => {
   });
 });
 
-// add Product Image
 const addProductImage = wrapAsync(async (req, res, next) => {
-  const product = await Product.findById(req.params.id);
+  const product = await Product.findByPk(req.params.id);
   if (!product) return next(new AppError('Product not found', 404));
 
   if (!req.file) return next(new AppError('Please add image', 400));
 
-  const file = getDataUri(req.file);
-  const myCloud = await cloudinary.v2.uploader.upload(file.content);
-  const image = {
-    public_id: myCloud.public_id,
-    url: myCloud.secure_url,
-  };
+  const imageUrl = `${req.protocol}://${req.get('host')}/uploads/${req.file.filename}`;
 
-  product.images.push(image);
-  await product.save();
+  await ProductImage.create({
+    url: imageUrl,
+    ProductId: product.id,
+  });
 
   res.status(200).json({
     success: true,
@@ -119,26 +117,14 @@ const addProductImage = wrapAsync(async (req, res, next) => {
 });
 
 const deleteProductImage = wrapAsync(async (req, res, next) => {
-  const id = req.query.imageId;
+  const imageId = req.query.imageId;
 
-  if (!id) return next(new AppError('Please Image Id', 400));
-  const product = await Product.findById(req.params.id);
+  if (!imageId) return next(new AppError('Please Image Id', 400));
+  const image = await ProductImage.findByPk(imageId);
 
-  if (!product) return next(new AppError('Product not found', 404));
+  if (!image) return next(new AppError("Image doesn't exist", 400));
 
-  let isExist = -1;
-
-  product.images.forEach((item, index) => {
-    if (item._id.toString() === id.toString()) isExist = index;
-  });
-
-  if (isExist < 0) return next(new AppError("Image doesn't exist", 400));
-
-  await cloudinary.v2.uploader.destroy(product.images[isExist].public_id);
-
-  product.images.splice(isExist, 1);
-
-  await product.save();
+  await image.destroy();
 
   res.status(200).json({
     success: true,
@@ -146,29 +132,28 @@ const deleteProductImage = wrapAsync(async (req, res, next) => {
   });
 });
 
-// to delete product
 const removeproduct = wrapAsync(async (req, res, next) => {
-  let product = await Product.findById(req.params._id).populate('category');
+  let product = await Product.findByPk(req.params._id);
   if (!product) {
     return next(new AppError('product not found', 404));
   }
 
-  for (let index = 0; index < product.images.length; index++) {
-    await cloudinary.v2.uploader.destroy(product.images[index].public_id);
-  }
-
-  await product.deleteOne();
+  await product.destroy();
   res.status(200).json({
     success: true,
     message: 'Product Deleted Successfully',
   });
 });
 
-// to Admin Products
 const getAdminProducts = wrapAsync(async (req, res, next) => {
-  const products = await Product.find({}).populate('category');
+  const products = await Product.findAll({
+    include: [
+      { model: Category, as: 'category' },
+      { model: ProductImage, as: 'images' },
+    ],
+  });
 
-  const outOfStock = products.filter((i) => i.stock === 0);
+  const outOfStock = products.filter((i) => parseInt(i.stock) === 0);
 
   res.status(200).json({
     success: true,
@@ -178,7 +163,6 @@ const getAdminProducts = wrapAsync(async (req, res, next) => {
   });
 });
 
-// add category
 const addCategory = wrapAsync(async (req, res, next) => {
   await Category.create(req.body);
 
@@ -188,9 +172,8 @@ const addCategory = wrapAsync(async (req, res, next) => {
   });
 });
 
-// get all category
 const getAllCategories = wrapAsync(async (req, res, next) => {
-  const categories = await Category.find({});
+  const categories = await Category.findAll({});
 
   res.status(200).json({
     success: true,
@@ -199,17 +182,12 @@ const getAllCategories = wrapAsync(async (req, res, next) => {
 });
 
 const deleteCategory = wrapAsync(async (req, res, next) => {
-  const category = await Category.findById(req.params._id);
+  const category = await Category.findByPk(req.params._id);
   if (!category) return next(new AppError('Category Not Found', 404));
-  const products = await Product.find({ category: category._id });
 
-  for (let i = 0; i < products.length; i++) {
-    const product = products[i];
-    product.category = undefined;
-    await product.save();
-  }
+  await Product.update({ categoryId: null }, { where: { categoryId: category.id } });
 
-  await category.deleteOne();
+  await category.destroy();
 
   res.status(200).json({
     success: true,

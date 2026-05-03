@@ -1,7 +1,7 @@
 const jwt = require('jsonwebtoken');
 const AppError = require('../error_handler/AppError');
 const wrapAsync = require('../error_handler/AsyncError');
-const User = require('../models/userSchema');
+const { User } = require('../models/index');
 
 const authenticateUser = wrapAsync(async (req, res, next) => {
   const { jwttoken } = req.cookies;
@@ -12,7 +12,7 @@ const authenticateUser = wrapAsync(async (req, res, next) => {
 
   const verifytoken = jwt.verify(jwttoken, process.env.JWT_SECRET);
 
-  const rootUser = await User.findById(verifytoken.id);
+  const rootUser = await User.findByPk(verifytoken.id);
 
   if (!rootUser) {
     return next(new AppError('Invaliduser', 403));

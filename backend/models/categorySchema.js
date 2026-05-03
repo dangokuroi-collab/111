@@ -1,12 +1,16 @@
-const mongoose = require('mongoose');
+const { DataTypes } = require('sequelize');
+const { sequelize } = require('../db/db');
 
-const schema = new mongoose.Schema({
+const Category = sequelize.define('Category', {
+  id: {
+    type: DataTypes.UUID,
+    defaultValue: DataTypes.UUIDV4,
+    primaryKey: true,
+  },
   category: {
-    type: String,
-    required: [true, 'Please Enter Category'],
+    type: DataTypes.STRING,
+    allowNull: false,
   },
 });
-
-const Category = mongoose.model('Category', schema);
 
 module.exports = Category;

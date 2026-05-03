@@ -1,35 +1,53 @@
-const mongoose = require('mongoose');
+const { DataTypes } = require('sequelize');
+const { sequelize } = require('../db/db');
 
-const productSchema = new mongoose.Schema({
+const Product = sequelize.define('Product', {
+  id: {
+    type: DataTypes.UUID,
+    defaultValue: DataTypes.UUIDV4,
+    primaryKey: true,
+  },
   name: {
-    type: String,
-    required: [true, 'Please Enter Name'],
+    type: DataTypes.STRING,
+    allowNull: false,
   },
   description: {
-    type: String,
-    required: [true, 'Please Enter Description'],
+    type: DataTypes.TEXT,
+    allowNull: false,
   },
   price: {
-    type: Number,
-    required: [true, 'Please Enter Price'],
+    type: DataTypes.DECIMAL(10, 2),
+    allowNull: false,
   },
   stock: {
-    type: Number,
-    required: [true, 'Please Enter Stock'],
+    type: DataTypes.INTEGER,
+    allowNull: false,
   },
-
-  images: [{ public_id: String, url: String }],
-
-  category: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'Category',
+  categoryId: {
+    type: DataTypes.UUID,
   },
   createdAt: {
-    type: Date,
-    default: Date.now,
+    type: DataTypes.DATE,
+    defaultValue: DataTypes.NOW,
   },
 });
 
-const Product = mongoose.model('Product', productSchema);
+const ProductImage = sequelize.define('ProductImage', {
+  id: {
+    type: DataTypes.UUID,
+    defaultValue: DataTypes.UUIDV4,
+    primaryKey: true,
+  },
+  url: {
+    type: DataTypes.STRING,
+    allowNull: false,
+  },
+  public_id: {
+    type: DataTypes.STRING,
+  },
+  ProductId: {
+    type: DataTypes.UUID,
+  }
+});
 
-module.exports = Product;
+module.exports = { Product, ProductImage };

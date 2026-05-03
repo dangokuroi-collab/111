@@ -1,12 +1,7 @@
-// const uuid = require('uuid');
-const stripe = require('stripe')(process.env.STRIPE_API_SECRET);
-
-const Order = require('../models/orderSchema');
+const { Order, OrderItem, Product, sequelize } = require('../models/index');
 const AppError = require('../error_handler/AppError');
 const wrapAsync = require('../error_handler/AsyncError');
-const Product = require('../models/productSchema');
 
-// to place an order
 const newOrder = wrapAsync(async (req, res, next) => {
   const {
     shippingInfo,
@@ -23,40 +18,64 @@ const newOrder = wrapAsync(async (req, res, next) => {
     !shippingInfo ||
     !orderItems ||
     !paymentMethod ||
-    // !paymentInfo ||
     !itemsPrice ||
     !taxPrice ||
-    // !shippingCharges ||
     !totalAmount
   ) {
     return next(new AppError('some of the input fields is missing', 401));
   }
 
-  await Order.create({
-    shippingInfo,
-    orderItems,
-    paymentMethod,
-    paymentInfo,
-    itemsPrice,
-    taxPrice,
-    shippingCharges,
-    totalAmount,
-    user: req.rootUser._id,
-  });
-  for (let i = 0; i < orderItems.length; i++) {
-    const product = await Product.findById(orderItems[i].product);
-    product.stock -= orderItems[i].quantity;
-    await product.save();
-  }
+  const transaction = await sequelize.transaction();
 
-  res.status(201).json({
-    success: true,
-    message: 'Order Placed Successfully',
-  });
+  try {
+    const order = await Order.create({
+      address: shippingInfo.address,
+      city: shippingInfo.city,
+      country: shippingInfo.country,
+      pinCode: parseInt(shippingInfo.pinCode),
+      paymentMethod,
+      paymentId: paymentInfo?.id,
+      paymentStatus: paymentInfo?.status,
+      itemsPrice: parseFloat(itemsPrice),
+      taxPrice: parseFloat(taxPrice),
+      shippingCharges: parseFloat(shippingCharges || 0),
+      totalAmount: parseFloat(totalAmount),
+      userId: req.rootUser.id,
+    }, { transaction });
+
+    for (let i = 0; i < orderItems.length; i++) {
+      await OrderItem.create({
+        name: orderItems[i].name,
+        price: parseFloat(orderItems[i].price),
+        quantity: parseInt(orderItems[i].quantity),
+        image: orderItems[i].image,
+        OrderId: order.id,
+        productId: orderItems[i].product,
+      }, { transaction });
+
+      const product = await Product.findByPk(orderItems[i].product, { transaction });
+      if (product) {
+        product.stock -= parseInt(orderItems[i].quantity);
+        await product.save({ transaction });
+      }
+    }
+
+    await transaction.commit();
+
+    res.status(201).json({
+      success: true,
+      message: 'Order Placed Successfully',
+    });
+  } catch (error) {
+    await transaction.rollback();
+    return next(error);
+  }
 });
 
 const getAdminOrders = wrapAsync(async (req, res, next) => {
-  const orders = await Order.find({});
+  const orders = await Order.findAll({
+    include: [{ model: OrderItem, as: 'orderItems' }],
+  });
 
   res.status(200).json({
     success: true,
@@ -65,7 +84,10 @@ const getAdminOrders = wrapAsync(async (req, res, next) => {
 });
 
 const getMyOrders = wrapAsync(async (req, res, next) => {
-  const orders = await Order.find({ user: req.rootUser._id });
+  const orders = await Order.findAll({
+    where: { userId: req.rootUser.id },
+    include: [{ model: OrderItem, as: 'orderItems' }],
+  });
 
   res.status(200).json({
     success: true,
@@ -74,7 +96,9 @@ const getMyOrders = wrapAsync(async (req, res, next) => {
 });
 
 const getSingleOrder = wrapAsync(async (req, res, next) => {
-  const order = await Order.findById(req.params.id);
+  const order = await Order.findByPk(req.params.id, {
+    include: [{ model: OrderItem, as: 'orderItems' }],
+  });
 
   if (!order) return next(new AppError('Order Not Found', 404));
 
@@ -85,13 +109,13 @@ const getSingleOrder = wrapAsync(async (req, res, next) => {
 });
 
 const proccessOrder = wrapAsync(async (req, res, next) => {
-  const order = await Order.findById(req.params._id);
+  const order = await Order.findByPk(req.params._id);
   if (!order) return next(new AppError('Order Not Found', 404));
 
   if (order.orderStatus === 'Preparing') order.orderStatus = 'Shipped';
   else if (order.orderStatus === 'Shipped') {
     order.orderStatus = 'Delivered';
-    order.deliveredAt = new Date(Date.now());
+    order.deliveredAt = new Date();
   } else return next(new AppError('Order Already Delivered', 400));
 
   await order.save();
@@ -103,16 +127,10 @@ const proccessOrder = wrapAsync(async (req, res, next) => {
 });
 
 const processPayment = wrapAsync(async (req, res, next) => {
-  const { totalAmount } = req.body;
-
-  const { client_secret } = await stripe.paymentIntents.create({
-    amount: Number(totalAmount * 100),
-    currency: 'inr',
-  });
-
+  // Mocking payment intent for removal of Stripe
   res.status(200).json({
     success: true,
-    client_secret,
+    client_secret: 'mock_secret_' + Math.random().toString(36).substring(7),
   });
 });
 

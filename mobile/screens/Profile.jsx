@@ -66,7 +66,9 @@ const Profile = ({ navigation, route }) => {
     dispatch(loadUser());
   }, [route.params, dispatch, isFocused]);
   useEffect(() => {
-    if (user?.avatar) {
+    if (user?.avatarUrl) {
+      setAvatar(user.avatarUrl);
+    } else if (user?.avatar) {
       setAvatar(user.avatar.url);
     }
   }, [user]);
