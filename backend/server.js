@@ -1,21 +1,21 @@
 require('dotenv').config({ path: './data/config.env' });
 const app = require('./app');
-const cloudinary = require('cloudinary');
-// const Stripe = require('stripe');
-// module.exports.stripe = require('stripe')(process.env.STRIPE_API_SECRET);
-const db = require('./db/db');
-db();
-cloudinary.v2.config({
-  cloud_name: process.env.CLOUDINARY_NAME,
-  api_key: process.env.CLOUDINARY_API_KEY,
-  api_secret: process.env.CLOUDINARY_API_SECRET,
-});
+const { db } = require('./db/db');
+const fs = require('fs');
+const path = require('path');
 
-// exports.stripe = new Stripe(process.env.STRIPE_API_SECRET);
+// Ensure uploads directory exists
+const uploadsDir = path.join(__dirname, 'uploads');
+if (!fs.existsSync(uploadsDir)) {
+  fs.mkdirSync(uploadsDir);
+}
+
+db();
+
 const port = process.env.PORT || 5000;
 const server = app.listen(port, () => {
   console.log(
-    `server running on port ${process.env.PORT} in ${process.env.NODE_ENV}Mode.`
+    `server running on port ${port} in ${process.env.NODE_ENV || 'development'}Mode.`
   );
 });
 

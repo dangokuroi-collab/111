@@ -8,14 +8,12 @@ import { Button, RadioButton, Text } from 'react-native-paper';
 import { useDispatch, useSelector } from 'react-redux';
 import { placeOrder } from '../stateManagement/actions/otherAction';
 import { useOtherMessageAndError } from '../utils/customhook';
-import { presentPaymentSheet, useStripe } from '@stripe/stripe-react-native';
 import Toast from 'react-native-toast-message';
 import { server } from '../stateManagement/store';
 import axios from 'axios';
 import Loader from '../components/Loader';
 const Payment = ({ navigation, route }) => {
   const dispatch = useDispatch();
-  const stripe = useStripe();
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState('COD');
   const [loaderLoading, setLoaderLoading] = useState(false);
 
@@ -56,55 +54,11 @@ const Payment = ({ navigation, route }) => {
   };
 
   const onlineHandler = async () => {
-    try {
-      const {
-        data: { client_secret },
-      } = await axios.post(
-        `${server}/order/payment`,
-        { totalAmount: route.params.totalAmount },
-        {
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          withCredentials: true,
-        }
-      );
-
-      const init = await stripe.initPaymentSheet({
-        paymentIntentClientSecret: client_secret,
-        merchantDisplayName: 'MD-Shop',
-      });
-
-      if (init.error) {
-        return Toast.show({ type: 'error', text1: init.error.message });
-      }
-
-      setLoaderLoading(true);
-      const presentSheet = await stripe.presentPaymentSheet();
-
-      if (presentSheet.error) {
-        setLoaderLoading(false);
-        // console.log(presentSheet);
-        return Toast.show({
-          type: 'error',
-          text1: presentSheet.error.message,
-        });
-      }
-
-      const { paymentIntent } = await stripe.retrievePaymentIntent(
-        client_secret
-      );
-
-      if (paymentIntent.status === 'Succeeded') {
-        CODHandler({ id: paymentIntent.id, status: paymentIntent.status });
-      }
-    } catch (error) {
-      return Toast.show({
-        type: 'error',
-        text1: 'Some Error',
-        text2: error,
-      });
-    }
+    setLoaderLoading(true);
+    setTimeout(() => {
+      setLoaderLoading(false);
+      CODHandler({ id: "mock_payment_id", status: "Succeeded" });
+    }, 2000);
   };
 
   const loading = useOtherMessageAndError(

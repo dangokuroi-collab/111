@@ -1,97 +1,101 @@
-const mongoose = require('mongoose');
+const { DataTypes } = require('sequelize');
+const { sequelize } = require('../db/db');
 
-const orderSchema = new mongoose.Schema({
-  shippingInfo: {
-    address: {
-      type: String,
-      required: true,
-    },
-    city: {
-      type: String,
-      required: true,
-    },
-    country: {
-      type: String,
-      required: true,
-    },
-    pinCode: {
-      type: Number,
-      required: true,
-    },
+const Order = sequelize.define('Order', {
+  id: {
+    type: DataTypes.UUID,
+    defaultValue: DataTypes.UUIDV4,
+    primaryKey: true,
   },
-
-  orderItems: [
-    {
-      name: {
-        type: String,
-        required: true,
-      },
-      price: {
-        type: Number,
-        required: true,
-      },
-      quantity: {
-        type: Number,
-        required: true,
-      },
-      image: {
-        type: String,
-        required: true,
-      },
-      product: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'Product',
-        required: true,
-      },
-    },
-  ],
-
-  user: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'User',
-    required: true,
+  address: {
+    type: DataTypes.STRING,
+    allowNull: false,
   },
-
+  city: {
+    type: DataTypes.STRING,
+    allowNull: false,
+  },
+  country: {
+    type: DataTypes.STRING,
+    allowNull: false,
+  },
+  pinCode: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+  },
   paymentMethod: {
-    type: String,
-    enum: ['COD', 'Online'],
-    default: 'COD',
+    type: DataTypes.ENUM('COD', 'Online'),
+    defaultValue: 'COD',
   },
-
-  paidAt: Date,
-  paymentInfo: {
-    id: String,
-    status: String,
+  paidAt: {
+    type: DataTypes.DATE,
   },
-
+  paymentId: {
+    type: DataTypes.STRING,
+  },
+  paymentStatus: {
+    type: DataTypes.STRING,
+  },
   itemsPrice: {
-    type: Number,
-    required: true,
+    type: DataTypes.DECIMAL(10, 2),
+    allowNull: false,
   },
   taxPrice: {
-    type: Number,
-    required: true,
+    type: DataTypes.DECIMAL(10, 2),
+    allowNull: false,
   },
   shippingCharges: {
-    type: Number,
-    required: true,
+    type: DataTypes.DECIMAL(10, 2),
+    allowNull: false,
   },
   totalAmount: {
-    type: Number,
-    required: true,
+    type: DataTypes.DECIMAL(10, 2),
+    allowNull: false,
   },
-
   orderStatus: {
-    type: String,
-    enum: ['Preparing', 'Shipped', 'Delivered'],
-    default: 'Preparing',
+    type: DataTypes.ENUM('Preparing', 'Shipped', 'Delivered'),
+    defaultValue: 'Preparing',
   },
-  deliveredAt: Date,
+  deliveredAt: {
+    type: DataTypes.DATE,
+  },
+  userId: {
+    type: DataTypes.UUID,
+  },
   createdAt: {
-    type: Date,
-    default: Date.now,
+    type: DataTypes.DATE,
+    defaultValue: DataTypes.NOW,
   },
 });
 
-const Order = mongoose.model('Order', orderSchema);
-module.exports = Order;
+const OrderItem = sequelize.define('OrderItem', {
+  id: {
+    type: DataTypes.UUID,
+    defaultValue: DataTypes.UUIDV4,
+    primaryKey: true,
+  },
+  name: {
+    type: DataTypes.STRING,
+    allowNull: false,
+  },
+  price: {
+    type: DataTypes.DECIMAL(10, 2),
+    allowNull: false,
+  },
+  quantity: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+  },
+  image: {
+    type: DataTypes.STRING,
+    allowNull: false,
+  },
+  OrderId: {
+    type: DataTypes.UUID,
+  },
+  productId: {
+    type: DataTypes.UUID,
+  }
+});
+
+module.exports = { Order, OrderItem };
